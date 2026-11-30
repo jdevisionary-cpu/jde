@@ -1,6 +1,13 @@
 import sql from "mssql";
 import { JDE_STATUS_MAP } from "../shared/jdeStatusMap";
 import { ENV } from "./_core/env";
+import {
+  DEMO_INVENTORY,
+  DEMO_PURCHASE_ORDERS,
+  DEMO_SALES_ORDERS,
+  DEMO_SHIPMENTS,
+  DEMO_SUPPLIERS,
+} from "./jdeDemoData";
 
 export interface JDEEnv {
   MSSQL_HOST: string;
@@ -250,9 +257,15 @@ export interface JDEPurchaseOrder {
   riskLevel: string;
   delayProbability: number;
   id?: number;
+  supplierId?: string;
+  statusCode?: string;
+  quantity?: number;
+  unitCost?: number;
+  totalAmount?: number;
+  itemNumber?: string;
 }
 
-export async function getJDEPurchaseOrders(): Promise<JDEPurchaseOrder[]> {
+async function getJDEPurchaseOrdersFromDatabase(): Promise<JDEPurchaseOrder[]> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -415,7 +428,7 @@ function calculateJDEPORisk(status: string, requestedDate: Date | null): { riskL
   };
 }
 
-export async function getJDEPurchaseOrderById(poNumber: string): Promise<JDEPurchaseOrder | null> {
+async function getJDEPurchaseOrderByIdFromDatabase(poNumber: string): Promise<JDEPurchaseOrder | null> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -487,9 +500,10 @@ export interface JDESalesOrder {
   status: string;
   priority: string;
   fulfillmentRisk: string;
+  statusCode?: string;
 }
 
-export async function getJDESalesOrders(): Promise<JDESalesOrder[]> {
+async function getJDESalesOrdersFromDatabase(): Promise<JDESalesOrder[]> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -715,7 +729,7 @@ function calculateJDESORisk(
   return "green";
 }
 
-export async function getJDESalesOrderById(soNumber: string): Promise<JDESalesOrder | null> {
+async function getJDESalesOrderByIdFromDatabase(soNumber: string): Promise<JDESalesOrder | null> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -777,6 +791,7 @@ export async function getJDESalesOrderById(soNumber: string): Promise<JDESalesOr
 
 // ============ JDE INVENTORY INTERFACE ============
 export interface JDEInventoryItem {
+  id?: number;
   itemCode: string;
   description: string;
   category: string;
@@ -784,9 +799,15 @@ export interface JDEInventoryItem {
   daysOfSupply: number;
   reorderPoint: number;
   stockoutRisk: string;
+  quantityOnHand: number;
+  quantityReserved: number;
+  safetyStock: number;
+  averageDailyDemand: number;
+  unitCost: number;
+  predictedStockoutDate: string;
 }
 
-export async function getJDEInventoryItems(): Promise<JDEInventoryItem[]> {
+async function getJDEInventoryItemsFromDatabase(): Promise<JDEInventoryItem[]> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -855,6 +876,12 @@ export async function getJDEInventoryItems(): Promise<JDEInventoryItem[]> {
       }
       
       return {
+        quantityOnHand: quantityAvailable,
+        quantityReserved: 0,
+        safetyStock: Math.round(reorderPoint * 0.5),
+        averageDailyDemand: transactionQuantity,
+        unitCost: 0,
+        predictedStockoutDate: "",
         itemCode: row.itemCode || "",
         description: row.description || "",
         category: row.category || "Uncategorized",
@@ -870,7 +897,7 @@ export async function getJDEInventoryItems(): Promise<JDEInventoryItem[]> {
   }
 }
 
-export async function getJDEInventoryItemByCode(itemCode: string): Promise<JDEInventoryItem | null> {
+async function getJDEInventoryItemByCodeFromDatabase(itemCode: string): Promise<JDEInventoryItem | null> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -939,6 +966,12 @@ export async function getJDEInventoryItemByCode(itemCode: string): Promise<JDEIn
     }
     
     return {
+      quantityOnHand: quantityAvailable,
+      quantityReserved: 0,
+      safetyStock: Math.round(reorderPoint * 0.5),
+      averageDailyDemand: transactionQuantity,
+      unitCost: 0,
+      predictedStockoutDate: "",
       itemCode: row.itemCode || "",
       description: row.description || "",
       category: row.category || "Uncategorized",
@@ -964,9 +997,12 @@ export interface JDEShipment {
   status: string;
   riskLevel: string;
   temperature?: number;
+  trackingNumber?: string;
+  temperatureAlert?: boolean;
+  statusCode?: string;
 }
 
-export async function getJDEShipments(): Promise<JDEShipment[]> {
+async function getJDEShipmentsFromDatabase(): Promise<JDEShipment[]> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -1068,7 +1104,7 @@ function calculateShipmentRisk(status: string, eta: string): string {
   return "green";
 }
 
-export async function getJDEShipmentById(shipmentNumber: string): Promise<JDEShipment | null> {
+async function getJDEShipmentByIdFromDatabase(shipmentNumber: string): Promise<JDEShipment | null> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -1131,7 +1167,7 @@ export interface JDESupplier {
   qualityScore?: number;
 }
 
-export async function getJDESuppliers(): Promise<JDESupplier[]> {
+async function getJDESuppliersFromDatabase(): Promise<JDESupplier[]> {
   const config = getJDEConfig();
   
   if (!config.MSSQL_USER || !config.MSSQL_PASSWORD || !config.MSSQL_HOST) {
@@ -1342,5 +1378,44 @@ export async function getResolvedAlerts(userId: number): Promise<number[]> {
   }
 }
 
-export { sql };
+export async function getJDEPurchaseOrders(): Promise<JDEPurchaseOrder[]> {
+  return DEMO_PURCHASE_ORDERS.map(order => ({ ...order }));
+}
 
+export async function getJDEPurchaseOrderById(poNumber: string): Promise<JDEPurchaseOrder | null> {
+  const order = DEMO_PURCHASE_ORDERS.find(item => item.poNumber === poNumber);
+  return order ? { ...order } : null;
+}
+
+export async function getJDESalesOrders(): Promise<JDESalesOrder[]> {
+  return DEMO_SALES_ORDERS.map(order => ({ ...order }));
+}
+
+export async function getJDESalesOrderById(soNumber: string): Promise<JDESalesOrder | null> {
+  const order = DEMO_SALES_ORDERS.find(item => item.soNumber === soNumber);
+  return order ? { ...order } : null;
+}
+
+export async function getJDEInventoryItems(): Promise<JDEInventoryItem[]> {
+  return DEMO_INVENTORY.map(item => ({ ...item }));
+}
+
+export async function getJDEInventoryItemByCode(itemCode: string): Promise<JDEInventoryItem | null> {
+  const item = DEMO_INVENTORY.find(record => record.itemCode === itemCode);
+  return item ? { ...item } : null;
+}
+
+export async function getJDEShipments(): Promise<JDEShipment[]> {
+  return DEMO_SHIPMENTS.map(shipment => ({ ...shipment }));
+}
+
+export async function getJDEShipmentById(shipmentNumber: string): Promise<JDEShipment | null> {
+  const shipment = DEMO_SHIPMENTS.find(record => record.shipmentNumber === shipmentNumber);
+  return shipment ? { ...shipment } : null;
+}
+
+export async function getJDESuppliers(): Promise<JDESupplier[]> {
+  return DEMO_SUPPLIERS.map(supplier => ({ ...supplier }));
+}
+
+export { sql };

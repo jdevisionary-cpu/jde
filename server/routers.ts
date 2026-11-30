@@ -8,6 +8,7 @@ import { invokeLLM } from "./_core/llm";
 import { notifyOwner } from "./_core/notification";
 import * as db from "./db";
 import * as jdeDb from "./jdeDb";
+import { answerSupplyChainQuestion } from "./jdeAssistant";
 
 // ============ SUPPLIER ROUTER ============
 const supplierRouter = router({
@@ -183,8 +184,9 @@ const purchaseOrderRouter = router({
         };
         const mappedStatus = statusMap[input.status] || input.status;
         
-        return jdeOrders.filter(po => 
-          po.status.toLowerCase() === mappedStatus.toLowerCase()
+        return jdeOrders.filter(po =>
+          po.status.toLowerCase() === mappedStatus.toLowerCase() ||
+          po.statusCode === input.status
         );
       }
       
@@ -260,8 +262,9 @@ const salesOrderRouter = router({
         };
         const mappedStatus = statusMap[input.status] || input.status;
         
-        return jdeOrders.filter(so => 
-          so.status.toLowerCase() === mappedStatus.toLowerCase()
+        return jdeOrders.filter(so =>
+          so.status.toLowerCase() === mappedStatus.toLowerCase() ||
+          so.statusCode === input.status
         );
       }
       
@@ -314,22 +317,23 @@ const shipmentRouter = router({
     }).optional())
     .query(async ({ input }) => {
       // Fetch from JDE MSSQL
-      const jdeShipments = await jdeDb.getJDEShipments();
+      let jdeShipments = await jdeDb.getJDEShipments();
       
       // Filter by status if provided
       if (input?.status && input.status !== 'all') {
-        return jdeShipments.filter(shipment => 
-          shipment.status.toLowerCase() === input.status?.toLowerCase()
+        jdeShipments = jdeShipments.filter(shipment =>
+          shipment.status.toLowerCase() === input.status?.toLowerCase() ||
+          shipment.statusCode === input.status
         );
       }
       
       // Filter by risk level if provided
       if (input?.riskLevel && input.riskLevel !== 'all') {
-        return jdeShipments.filter(shipment => 
+        jdeShipments = jdeShipments.filter(shipment =>
           shipment.riskLevel.toLowerCase() === input.riskLevel?.toLowerCase()
         );
       }
-      
+
       return jdeShipments;
     }),
   
@@ -733,10 +737,11 @@ const demandRouter = router({
 const dashboardRouter = router({
   getStats: publicProcedure.query(async () => {
     // Fetch stats from both JDE and local database
-    const [jdePurchaseOrders, jdeInventory, jdeShipments, localStats] = await Promise.all([
+    const [jdePurchaseOrders, jdeInventory, jdeShipments, jdeSuppliers, localStats] = await Promise.all([
       jdeDb.getJDEPurchaseOrders(),
       jdeDb.getJDEInventoryItems(),
       jdeDb.getJDEShipments(),
+      jdeDb.getJDESuppliers(),
       db.getDashboardStats(),
     ]);
     
@@ -757,7 +762,12 @@ const dashboardRouter = router({
         lowStock: lowStockItems.length,
         criticalStock: jdeInventory.filter((item: any) => item.stockoutRisk === 'critical').length,
       },
-      suppliers: localStats?.suppliers || { active: 0, avgReliability: 0 },
+      suppliers: {
+        active: jdeSuppliers.filter(supplier => supplier.type === "V" || supplier.type === "VEND").length,
+        avgReliability: jdeSuppliers.length
+          ? jdeSuppliers.reduce((total, supplier) => total + (supplier.reliabilityScore || 0), 0) / jdeSuppliers.length
+          : 0,
+      },
       alerts: localStats?.alerts || { unread: 0, critical: 0 },
       shipments: {
         total: jdeShipments.length,
@@ -1059,6 +1069,12 @@ const analyticsRouter = router({
 
 // ============ AI ROUTER ============
 const aiRouter = router({
+  askSupplyChain: publicProcedure
+    .input(z.object({ question: z.string().trim().min(1) }))
+    .mutation(async ({ input }) => ({
+      response: await answerSupplyChainQuestion(input.question),
+    })),
+
   analyzeSupplyChain: protectedProcedure
     .input(z.object({
       context: z.string(),

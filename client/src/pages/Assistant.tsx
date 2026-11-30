@@ -4,7 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  AlertTriangle,
   Bot,
   Box,
   Loader2,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
+import { trpc } from "@/lib/trpc";
 
 type Message = {
   role: "user" | "assistant";
@@ -23,18 +23,11 @@ type Message = {
 };
 
 const suggestedQuestions = [
-  {
-    icon: Package,
-    text: "Total sales quantity per customer from sales orders",
-  },
-  {
-    icon: Truck,
-    text: "Show high priority sales order details",
-  },
-  {
-    icon: Box,
-    text: "Top inventory items by quantity on hand",
-  },
+  { icon: Package, text: "Show high priority sales order details" },
+  { icon: Truck, text: "Open sales orders status 520" },
+  { icon: Box, text: "Recent purchase orders by order date" },
+  { icon: Package, text: "Top inventory items by quantity on hand" },
+  { icon: Box, text: "Critical stockout risks" },
 ];
 
 function MessageBubble({ message }: { message: Message }) {
@@ -71,124 +64,40 @@ function MessageBubble({ message }: { message: Message }) {
 export default function Assistant() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-
-  const formatDataForDisplay = (data: any): string => {
-    // Priority 1: If data.result is an array, format as markdown table
-    if (data?.result && Array.isArray(data.result)) {
-      return formatArrayAsTable(data.result);
-    }
-    // Priority 2: If data.data is an array, format as markdown table
-    if (data?.data && Array.isArray(data.data)) {
-      return formatArrayAsTable(data.data);
-    }
-    // Priority 3: Use response field
-    if (data?.response) {
-      return data.response;
-    }
-    // Fallback: JSON stringify
-    return JSON.stringify(data, null, 2);
-  };
-
-  const formatArrayAsTable = (arr: any[]): string => {
-    if (arr.length === 0) return "No data available.";
-    
-    const firstItem = arr[0];
-    if (typeof firstItem !== 'object' || firstItem === null) {
-      return arr.join('\n');
-    }
-
-    // Get all unique keys from first few items (limit to 5)
-    const keys = new Set<string>();
-    for (let i = 0; i < Math.min(5, arr.length); i++) {
-      Object.keys(arr[i]).forEach(key => keys.add(key));
-    }
-    const headers = Array.from(keys).slice(0, 20); // Limit columns
-
-    // Build markdown table
-    let table = `| ${headers.join(' | ')} |\n`;
-    table += `| ${headers.map(() => '---').join(' | ')} |\n`;
-
-    // Add rows (limit to 20 rows for readability)
-    for (let i = 0; i < Math.min(100, arr.length); i++) {
-      const row = headers.map(key => {
-        const val = arr[i][key];
-        if (val === null || val === undefined) return '';
-        if (typeof val === 'number') return val.toString();
-        if (typeof val === 'boolean') return val ? 'Yes' : 'No';
-        return String(val).substring(0, 30) + (String(val).length > 100 ? '...' : '');
-      });
-      table += `| ${row.join(' | ')} |\n`;
-    }
-
-    if (arr.length > 100) {
-      table += `\n*Showing first 20 of ${arr.length} rows*`;
-    }
- 
-    return table;
-  };
+  const askSupplyChain = trpc.ai.askSupplyChain.useMutation();
+  const isLoading = askSupplyChain.isPending;
 
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const scrollViewportRef = useRef<HTMLDivElement>(null);
-
-
-
-  // Scroll to bottom when new messages added (preserve if user scrolled up)
-  const wasAtBottomRef = useRef(true);
   useEffect(() => {
-    if (scrollViewportRef.current) {
-      const { scrollTop, scrollHeight, clientHeight } = scrollViewportRef.current;
-      wasAtBottomRef.current = scrollTop + clientHeight >= scrollHeight - 10;
-    }
-  });
-
-  useEffect(() => {
-    if (wasAtBottomRef.current && scrollViewportRef.current) {
-      const scrollToBottomSmooth = () => {
-        scrollViewportRef.current!.scrollTop = scrollViewportRef.current!.scrollHeight;
-      };
-      requestAnimationFrame(scrollToBottomSmooth);
-    }
+    const viewport = scrollAreaRef.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (viewport) viewport.scrollTop = viewport.scrollHeight;
   }, [messages.length]);
 
 
 
   const handleSend = async () => {
     if (!input.trim()) return;
-    //handle
 
     const userMessage = input.trim();
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     setInput("");
 
     try {
-      const response = await fetch('https://jde-visionary-ai-backend.onrender.com/api/ask', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ question: userMessage }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch response');
-      }
-
-      const data = await response.json();
-      console.log('API Response:', data);
-
+      const result = await askSupplyChain.mutateAsync({ question: userMessage });
       setMessages((prev) => [
         ...prev,
-{ role: "assistant", content: formatDataForDisplay(data) },
+        { role: "assistant", content: result.response },
       ]);
     } catch (error) {
-      console.error('Error:', error);
+      console.error("Supply chain assistant request failed:", error);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: "I apologize, but I encountered an error processing your request. Please try again.",
+          content: `Unable to answer this question: ${error instanceof Error ? error.message : "Unknown error"}`,
         },
       ]);
     }
@@ -200,7 +109,7 @@ export default function Assistant() {
 
   return (
     <DashboardLayout>
-      <div className="h-[calc(100vh-8rem)] flex flex-col">
+      <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col max-md:h-[calc(100dvh-6.5rem)]">
         {/* Header */}
         <div className="mb-6">
           <div className="flex items-center gap-3 mb-2">
@@ -213,17 +122,17 @@ export default function Assistant() {
         </div>
 
         {/* Chat Area */}
-        <Card className="flex-1 flex flex-col overflow-hidden">
+        <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <CardHeader className="border-b py-4">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <MessageSquare className="h-4 w-4" />
               JDE Visionary AI
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex-1 p-0 flex flex-col">
-            <ScrollArea className="flex-1 p-4 h-[60vh] min-h-[400px]" ref={scrollAreaRef}>
+          <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+            <ScrollArea className="min-h-0 flex-1 p-4" ref={scrollAreaRef}>
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 min-h-[400px]">
+                <div className="flex flex-col items-center justify-center py-8">
                   <div className="w-16 h-16 bg-primary/10 flex items-center justify-center mb-6">
                     <Bot className="h-8 w-8 text-primary" />
                   </div>
@@ -234,13 +143,13 @@ export default function Assistant() {
                     I can help you understand your supply chain data, identify risks,
                     and provide actionable insights. Try asking me a question!
                   </p>
-                  <div className="grid gap-3 w-full max-w-lg">
+                  <div className="grid w-full max-w-lg gap-2">
                     <p className="text-caption">Suggested Questions</p>
-                    {suggestedQuestions.map((q, i) => (
+                    {suggestedQuestions.map((q) => (
                       <button
-                        key={i}
+                        key={q.text}
                         onClick={() => handleSuggestedQuestion(q.text)}
-                        className="flex items-center gap-3 p-3 text-left bg-muted hover:bg-muted/80 transition-colors text-sm"
+                        className="flex items-center gap-3 p-2.5 text-left bg-muted hover:bg-muted/80 transition-colors text-sm"
                       >
                         <q.icon className="h-4 w-4 text-primary shrink-0" />
                         <span>{q.text}</span>
@@ -268,7 +177,7 @@ export default function Assistant() {
             </ScrollArea>
 
             {/* Input Area */}
-            <div className="p-4 border-t">
+            <div className="shrink-0 border-t p-4">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

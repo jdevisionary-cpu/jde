@@ -78,17 +78,21 @@ function StatusBadge({ status, risk }: { status: string; risk?: string }) {
   
   const getStatusColor = (statusText: string): "green" | "yellow" | "red" => {
     const code = parseInt(statusText);
+    const normalizedStatus = statusText.toLowerCase().trim();
     
     // JDE PO tiers
     if (!isNaN(code)) {
+      if (code === 400) return "green";
       if (code >= 400) return "red";
       if (code >= 300) return "yellow"; 
       if (code >= 100) return "green";
     }
     
-    const lowerStatus = statusText.toLowerCase().trim();
-    if (lowerStatus.includes("receipt") || lowerStatus.includes("complete") || lowerStatus.includes("cancel")) return "red";
-    if (lowerStatus.includes("print") || lowerStatus.includes("ship") || lowerStatus.includes("ack")) return "yellow";
+    if (normalizedStatus.includes("pending") || normalizedStatus.includes("on hold")) return "red";
+    if (normalizedStatus.includes("receipt") || normalizedStatus.includes("complete") || normalizedStatus.includes("cancel")) {
+      return normalizedStatus.includes("complete") ? "green" : "red";
+    }
+    if (normalizedStatus.includes("print") || normalizedStatus.includes("ship") || normalizedStatus.includes("ack")) return "yellow";
     return "green";
   };
 
@@ -107,6 +111,10 @@ function StatusBadge({ status, risk }: { status: string; risk?: string }) {
   } else if (riskLower === "medium" || riskLower === "yellow") {
     baseColor = "yellow";
   }
+
+  const normalizedLabel = label.toLowerCase();
+  if (normalizedLabel.includes("pending")) baseColor = "red";
+  if (normalizedLabel.includes("complete")) baseColor = "green";
 
   const config = { 
     label, 

@@ -150,7 +150,7 @@ function transformJDESupplier(jdeSupplier: any) {
     id: jdeSupplier.id,
     supplierCode: jdeSupplier.id, // Use ID as code
     name: jdeSupplier.name,
-    status: jdeSupplier.type === 'V' ? 'active' : 'inactive', // V = Vendor = Active
+    status: jdeSupplier.type === 'V' || jdeSupplier.type === 'VEND' ? 'active' : 'inactive',
     country: jdeSupplier.country || 'N/A',
     leadTimeDays: jdeSupplier.leadDays || 0,
     reliabilityScore: jdeSupplier.reliabilityScore || 0, // From JDE F4311 + F43121
