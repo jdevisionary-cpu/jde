@@ -79,7 +79,7 @@ function MetricCard({
 
 function RiskOverviewSection() {
   const [, setLocation] = useLocation();
-  const { data: riskData, isLoading } = trpc.dashboard.getRiskOverview.useQuery();
+  const { data: riskData, isLoading, isError } = trpc.dashboard.getRiskOverview.useQuery();
 
   if (isLoading) {
     return (
@@ -91,6 +91,16 @@ function RiskOverviewSection() {
           ))}
         </div>
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Card>
+        <CardContent className="py-6 text-sm text-destructive">
+          Could not load the risk overview. Please refresh the page.
+        </CardContent>
+      </Card>
     );
   }
 
@@ -266,7 +276,7 @@ function RiskOverviewSection() {
 
 export default function Home() {
   const [, setLocation] = useLocation();
-  const { data: stats, isLoading } = trpc.dashboard.getStats.useQuery();
+  const { data: stats, isLoading, isError } = trpc.dashboard.getStats.useQuery();
 
   return (
     <DashboardLayout>
@@ -298,6 +308,12 @@ export default function Home() {
                 <Skeleton key={i} className="h-32" />
               ))}
             </>
+          ) : isError ? (
+            <Card className="md:col-span-2 lg:col-span-4">
+              <CardContent className="py-6 text-sm text-destructive">
+                Could not load dashboard data. Please refresh the page.
+              </CardContent>
+            </Card>
           ) : (
             <>
               <MetricCard

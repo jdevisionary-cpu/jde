@@ -367,7 +367,12 @@ const alertRouter = router({
     }).optional())
     .query(async ({ input }) => {
       // Get local alerts from MySQL database
-      const localAlerts = await db.getAlerts(input);
+      let localAlerts: Awaited<ReturnType<typeof db.getAlerts>> = [];
+      try {
+        localAlerts = await db.getAlerts(input);
+      } catch (error) {
+        console.error("[Alerts] Failed to load local alerts; returning JDE alerts only:", error);
+      }
       
       // Fetch JDE data from all modules to generate alerts dynamically
       const [jdeInventory, jdePurchaseOrders, jdeSalesOrders, jdeShipments, jdeSuppliers] = await Promise.all([
@@ -566,7 +571,12 @@ const alertRouter = router({
   
   getUnread: publicProcedure.query(async () => {
     // Get local unread alerts from MySQL
-    const localUnreadAlerts = await db.getUnreadAlerts();
+    let localUnreadAlerts: Awaited<ReturnType<typeof db.getUnreadAlerts>> = [];
+    try {
+      localUnreadAlerts = await db.getUnreadAlerts();
+    } catch (error) {
+      console.error("[Alerts] Failed to load local unread alerts; returning JDE alerts only:", error);
+    }
     
     // Fetch JDE data for generating unread alerts
     const [jdeInventory, jdePurchaseOrders, jdeSalesOrders, jdeShipments, jdeSuppliers] = await Promise.all([
@@ -736,13 +746,13 @@ const demandRouter = router({
 // ============ DASHBOARD ROUTER ============
 const dashboardRouter = router({
   getStats: publicProcedure.query(async () => {
-    // Fetch stats from both JDE and local database
-    const [jdePurchaseOrders, jdeInventory, jdeShipments, jdeSuppliers, localStats] = await Promise.all([
+    // Dashboard data is sourced from JDE; do not make it depend on the optional MySQL database.
+    const [jdePurchaseOrders, jdeInventory, jdeShipments, jdeSuppliers, jdeSalesOrders] = await Promise.all([
       jdeDb.getJDEPurchaseOrders(),
       jdeDb.getJDEInventoryItems(),
       jdeDb.getJDEShipments(),
       jdeDb.getJDESuppliers(),
-      db.getDashboardStats(),
+      jdeDb.getJDESalesOrders(),
     ]);
     
     // Calculate stats from JDE data
@@ -750,6 +760,30 @@ const dashboardRouter = router({
     const atRiskPOs = jdePurchaseOrders.filter((po: any) => po.riskLevel === 'yellow');
     const lowStockItems = jdeInventory.filter((item: any) => item.stockoutRisk === 'critical' || item.stockoutRisk === 'high');
     const atRiskShipments = jdeShipments.filter((s: any) => s.riskLevel === 'red' || s.riskLevel === 'yellow');
+    const unreadAlertCount =
+      lowStockItems.length +
+      jdePurchaseOrders.filter((po: any) => po.riskLevel === 'red' || po.riskLevel === 'yellow').length +
+      jdeSalesOrders.filter((so: any) => so.fulfillmentRisk === 'red' || so.fulfillmentRisk === 'yellow').length +
+      jdeShipments.filter((shipment: any) =>
+        shipment.riskLevel === 'red' || shipment.riskLevel === 'yellow' || shipment.temperatureAlert
+      ).length +
+      jdeSuppliers.filter((supplier: any) =>
+        supplier.type !== 'V' ||
+        (supplier.reliabilityScore || 0) < 70 ||
+        (supplier.qualityScore || 0) < 70
+      ).length;
+    const criticalAlertCount =
+      jdeInventory.filter((item: any) => item.stockoutRisk === 'critical').length +
+      jdePurchaseOrders.filter((po: any) => po.riskLevel === 'red').length +
+      jdeSalesOrders.filter((so: any) => so.fulfillmentRisk === 'red').length +
+      jdeShipments.filter((shipment: any) =>
+        shipment.riskLevel === 'red' || shipment.temperatureAlert
+      ).length +
+      jdeSuppliers.filter((supplier: any) =>
+        (supplier.reliabilityScore || 0) < 50 ||
+        (supplier.qualityScore || 0) < 50 ||
+        supplier.type !== 'V'
+      ).length;
     
     return {
       purchaseOrders: {
@@ -768,7 +802,7 @@ const dashboardRouter = router({
           ? jdeSuppliers.reduce((total, supplier) => total + (supplier.reliabilityScore || 0), 0) / jdeSuppliers.length
           : 0,
       },
-      alerts: localStats?.alerts || { unread: 0, critical: 0 },
+      alerts: { unread: unreadAlertCount, critical: criticalAlertCount },
       shipments: {
         total: jdeShipments.length,
         atRisk: atRiskShipments.length,
@@ -778,19 +812,34 @@ const dashboardRouter = router({
   }),
   
   getRiskOverview: publicProcedure.query(async () => {
-    // Fetch from JDE for Purchase Orders, Inventory, and Shipments
-    // Fetch from local database for Alerts (alerts are system-generated)
-    const [delayedPOs, stockoutRisks, unreadAlerts, atRiskShipments] = await Promise.all([
+    // Risk overview uses the same JDE source as the dashboard, not optional MySQL alert tables.
+    const [delayedPOs, stockoutRisks, atRiskShipments] = await Promise.all([
       jdeDb.getJDEDelayedPurchaseOrders(),
       jdeDb.getJDEInventoryItems().then(items => items.filter((item: any) => item.stockoutRisk === 'critical' || item.stockoutRisk === 'high')),
-      db.getUnreadAlerts(),
       jdeDb.getJDEAtRiskShipments(),
     ]);
+
+    const criticalAlerts = [
+      ...stockoutRisks
+        .filter((item: any) => item.stockoutRisk === 'critical')
+        .map((item: any) => ({
+          id: -1000 - getStringHash(item.itemCode),
+          type: 'stockout_warning',
+          title: `Critical Stockout Risk: ${item.itemCode}`,
+          severity: 'critical',
+        })),
+      ...delayedPOs.map((po: any) => ({
+        id: -2000 - getStringHash(po.poNumber),
+        type: 'delivery_delay',
+        title: `Critical Delay Risk: PO ${po.poNumber}`,
+        severity: 'critical',
+      })),
+    ];
     
     return {
       delayedPurchaseOrders: delayedPOs.slice(0, 5),
       stockoutRisks: stockoutRisks.slice(0, 5),
-      criticalAlerts: unreadAlerts.filter((a: any) => a.severity === 'critical').slice(0, 5),
+      criticalAlerts: criticalAlerts.slice(0, 5),
       atRiskShipments: atRiskShipments.slice(0, 5),
     };
   }),

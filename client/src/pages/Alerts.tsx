@@ -224,7 +224,7 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
     saveAlertsState();
   }, [readAlerts, resolvedAlerts]);
 
-  const { data: rawAlerts, isLoading, refetch } = trpc.alert.list.useQuery({
+  const { data: rawAlerts, isLoading, isError, refetch } = trpc.alert.list.useQuery({
     type: typeFilter !== "all" ? typeFilter : undefined,
     severity: severityFilter !== "all" ? severityFilter : undefined,
     isRead: activeTab === "unread" ? false : undefined,
@@ -414,6 +414,12 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
                   <Skeleton key={i} className="h-32 rounded-lg" />
                 ))}
               </div>
+            ) : isError ? (
+              <Card className="mt-8">
+                <CardContent className="py-10 text-center text-sm text-destructive">
+                  Could not load alerts. Please refresh and try again.
+                </CardContent>
+              </Card>
             ) : filteredAlerts.length > 0 ? (
               <div className="space-y-4 py-2">
                 {filteredAlerts.map((alert) => (
