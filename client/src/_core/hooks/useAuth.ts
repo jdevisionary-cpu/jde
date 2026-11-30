@@ -8,10 +8,26 @@ type UseAuthOptions = {
   redirectPath?: string;
 };
 
+const guestUser = {
+  id: 0,
+  openId: "guest-preview",
+  name: "Guest",
+  email: null,
+  loginMethod: "guest",
+  role: "user" as const,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  lastSignedIn: new Date(0),
+};
+
 export function useAuth(options?: UseAuthOptions) {
   const { redirectOnUnauthenticated = false, redirectPath = getLoginUrl() } =
     options ?? {};
   const utils = trpc.useUtils();
+
+  const isGuestMode =
+    typeof window !== "undefined" &&
+    window.localStorage.getItem("guest-mode") === "true";
 
   const meQuery = trpc.auth.me.useQuery(undefined, {
     retry: false,
@@ -36,23 +52,26 @@ export function useAuth(options?: UseAuthOptions) {
       }
       throw error;
     } finally {
+      window.localStorage.removeItem("guest-mode");
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
     }
   }, [logoutMutation, utils]);
 
   const state = useMemo(() => {
+    const user = meQuery.data ?? (isGuestMode ? guestUser : null);
     localStorage.setItem(
       "user-info",
-      JSON.stringify(meQuery.data)
+      JSON.stringify(user)
     );
     return {
-      user: meQuery.data ?? null,
+      user,
       loading: meQuery.isLoading || logoutMutation.isPending,
       error: meQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: Boolean(meQuery.data),
+      isAuthenticated: Boolean(user),
     };
   }, [
+    isGuestMode,
     meQuery.data,
     meQuery.error,
     meQuery.isLoading,

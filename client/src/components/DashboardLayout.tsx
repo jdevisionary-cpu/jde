@@ -21,7 +21,6 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { getLoginUrl } from "@/const";
 import { useIsMobile } from "@/hooks/useMobile";
 import { trpc } from "@/lib/trpc";
 import {
@@ -107,12 +106,13 @@ export default function DashboardLayout({
           
           <Button
             onClick={() => {
-              window.location.href = getLoginUrl();
+              window.localStorage.setItem("guest-mode", "true");
+              window.location.assign("/");
             }}
             size="lg"
             className="w-full"
           >
-            Sign in
+            Continue to dashboard
           </Button>
         </div>
       </div>

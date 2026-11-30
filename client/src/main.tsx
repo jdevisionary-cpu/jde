@@ -17,6 +17,7 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
   const isUnauthorized = error.message === UNAUTHED_ERR_MSG;
 
   if (!isUnauthorized) return;
+  if (window.localStorage.getItem("guest-mode") === "true") return;
 
   window.location.href = getLoginUrl();
 };
