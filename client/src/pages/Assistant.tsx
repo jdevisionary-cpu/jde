@@ -1,8 +1,8 @@
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Bot,
   Box,
@@ -43,16 +43,16 @@ function MessageBubble({ message }: { message: Message }) {
         {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
       </div>
       <div
-        className={`max-w-[80%] p-4 ${
+        className={`min-w-0 break-words p-4 ${
           isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-muted"
+            ? "max-w-[90%] bg-primary text-primary-foreground md:max-w-[80%]"
+            : "w-full max-w-full bg-muted"
         }`}
       >
         {isUser ? (
-          <p className="text-sm">{message.content}</p>
+          <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
         ) : (
-          <div className="text-sm prose prose-sm max-w-none dark:prose-invert">
+          <div className="min-w-0 max-w-full break-words text-sm prose prose-sm dark:prose-invert [&_pre]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:[overflow-wrap:anywhere] [&_table]:!w-full [&_table]:table-fixed [&_table]:text-xs [&_th]:whitespace-normal [&_th]:break-words [&_th]:p-1 [&_th]:[overflow-wrap:anywhere] [&_td]:whitespace-normal [&_td]:break-words [&_td]:p-1 [&_td]:[overflow-wrap:anywhere]">
             <Streamdown>{message.content}</Streamdown>
           </div>
         )}
@@ -73,13 +73,15 @@ export default function Assistant() {
     const viewport = scrollAreaRef.current?.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     );
-    if (viewport) viewport.scrollTop = viewport.scrollHeight;
-  }, [messages.length]);
+    if (!viewport) return;
 
-
+    requestAnimationFrame(() => {
+      viewport.scrollTop = viewport.scrollHeight;
+    });
+  }, [messages.length, isLoading]);
 
   const handleSend = async () => {
-    if (!input.trim()) return;
+    if (!input.trim() || isLoading) return;
 
     const userMessage = input.trim();
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
@@ -111,10 +113,10 @@ export default function Assistant() {
     <DashboardLayout>
       <div className="flex h-[calc(100dvh-3rem)] min-h-0 flex-col max-md:h-[calc(100dvh-6.5rem)]">
         {/* Header */}
-        <div className="mb-6">
+        <div className="mb-4 shrink-0">
           <div className="flex items-center gap-3 mb-2">
             <div className="accent-square-lg" />
-            <h1 className="text-3xl font-bold tracking-tight">Digital Assistant</h1>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Digital Assistant</h1>
           </div>
           <p className="text-muted-foreground">
             Ask questions about your supply chain using natural language
@@ -123,7 +125,7 @@ export default function Assistant() {
 
         {/* Chat Area */}
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <CardHeader className="border-b py-4">
+          <CardHeader className="shrink-0 border-b py-4">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
               <MessageSquare className="h-4 w-4" />
               JDE Visionary AI
@@ -132,7 +134,7 @@ export default function Assistant() {
           <CardContent className="flex min-h-0 flex-1 flex-col p-0">
             <ScrollArea className="min-h-0 flex-1 p-4" ref={scrollAreaRef}>
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8">
+                <div className="mx-auto flex max-w-2xl flex-col items-center justify-center py-8">
                   <div className="w-16 h-16 bg-primary/10 flex items-center justify-center mb-6">
                     <Bot className="h-8 w-8 text-primary" />
                   </div>
@@ -149,10 +151,10 @@ export default function Assistant() {
                       <button
                         key={q.text}
                         onClick={() => handleSuggestedQuestion(q.text)}
-                        className="flex items-center gap-3 p-2.5 text-left bg-muted hover:bg-muted/80 transition-colors text-sm"
+                        className="flex min-w-0 items-center gap-3 p-2.5 text-left text-sm transition-colors hover:bg-muted/80"
                       >
                         <q.icon className="h-4 w-4 text-primary shrink-0" />
-                        <span>{q.text}</span>
+                        <span className="break-words">{q.text}</span>
                       </button>
                     ))}
                   </div>
@@ -181,20 +183,34 @@ export default function Assistant() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  handleSend();
+                  void handleSend();
                 }}
-                className="flex gap-3"
+                className="flex items-end gap-3"
               >
-                <Input
+                <Textarea
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Ask about your supply chain..."
-                  className="flex-1"
+                  aria-label="Ask the digital assistant"
+                  rows={1}
+                  className="max-h-32 min-h-10 flex-1 resize-none overflow-y-auto py-2 text-sm"
                   disabled={isLoading}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      void handleSend();
+                    }
+                  }}
                 />
                 <Button
                   type="submit"
                   disabled={!input.trim() || isLoading}
+                  aria-label="Send question"
+                  className="shrink-0"
                 >
                   {isLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
