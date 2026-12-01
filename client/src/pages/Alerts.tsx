@@ -70,20 +70,12 @@ function AlertTypeIcon({ type }: { type: string }) {
   return <Icon className="h-5 w-5" />;
 }
 
-const isJDEAlert = (alert: any): boolean => alert.id < 0;
-
 const getEffectiveIsRead = (alert: any, readAlerts: Set<number>): boolean => {
-  if (!isJDEAlert(alert)) {
-    return !!alert.isRead;
-  }
-  return readAlerts.has(alert.id);
+  return readAlerts.has(alert.id) || Boolean(alert.isRead);
 };
 
 const getEffectiveIsResolved = (alert: any, resolvedAlerts: Set<number>): boolean => {
-  if (!isJDEAlert(alert)) {
-    return !!alert.isResolved;
-  }
-  return resolvedAlerts.has(alert.id);
+  return resolvedAlerts.has(alert.id) || Boolean(alert.isResolved);
 };
 
 function AlertCard({ alert, onMarkRead, onResolve, readAlerts, resolvedAlerts }: { 
@@ -188,37 +180,19 @@ export default function Alerts() {
     return new Set();
   });
 
-  const utils = trpc.useUtils();
-  const resolveMutation = trpc.alert.resolve.useMutation();
-
   const saveAlertsState = useCallback(() => {
     try {
       localStorage.setItem("jde-visionary-alerts-read", JSON.stringify(Array.from(readAlerts)));
       localStorage.setItem("jde-visionary-alerts-resolved", JSON.stringify(Array.from(resolvedAlerts)));
-    } catch {}
+    } catch (error) {
+      console.error("[Alerts] Failed to save alert state:", error);
+    }
   }, [readAlerts, resolvedAlerts]);
 
   const markAlertRead = useCallback((id: number) => {
-    const newRead = new Set(readAlerts);
-    newRead.add(id);
-    setReadAlerts(newRead);
-    saveAlertsState();
+    setReadAlerts(current => new Set(current).add(id));
     toast.success("Marked as read");
-  }, [readAlerts, saveAlertsState]);
-
-const markAlertResolved = useCallback((id: number, switchToResolved = false) => {
-    // Update local state for immediate UI feedback (client-side only)
-    const newResolved = new Set(resolvedAlerts);
-    newResolved.add(id);
-    setResolvedAlerts(newResolved);
-
-    if (switchToResolved) {
-      setActiveTab("resolved");
-    }
-
-    saveAlertsState();
-    toast.success("Marked as resolved (client-side)");
-  }, [resolvedAlerts, saveAlertsState]);
+  }, []);
 
   useEffect(() => {
     saveAlertsState();
@@ -227,8 +201,6 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
   const { data: rawAlerts, isLoading, isError, refetch } = trpc.alert.list.useQuery({
     type: typeFilter !== "all" ? typeFilter : undefined,
     severity: severityFilter !== "all" ? severityFilter : undefined,
-    isRead: activeTab === "unread" ? false : undefined,
-    isResolved: activeTab === "resolved" ? true : activeTab === "unread" ? false : undefined,
   }, {
     refetchOnWindowFocus: false,
   });
@@ -239,7 +211,12 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
     effectiveIsResolved: getEffectiveIsResolved(alert, resolvedAlerts),
   })) || [];
 
-  const unreadCount = alerts.filter((a) => !getEffectiveIsRead(a, readAlerts) && !getEffectiveIsResolved(a, resolvedAlerts)).length;
+  const unreadCount = alerts.filter(
+    alert => !getEffectiveIsRead(alert, readAlerts) && !getEffectiveIsResolved(alert, resolvedAlerts)
+  ).length;
+  const resolvedCount = alerts.filter(
+    alert => getEffectiveIsResolved(alert, resolvedAlerts)
+  ).length;
 
   const handleResolve = (alert: any) => {
     setSelectedAlert(alert);
@@ -247,19 +224,21 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
   };
 
   const submitResolve = useCallback(() => {
-    if (!selectedAlert || !actionTaken.trim()) return;
+    if (!selectedAlert) return;
 
-    // Update local state for immediate UI feedback (client-side only)
-    const newResolved = new Set(resolvedAlerts);
-    newResolved.add(selectedAlert.id);
-    setResolvedAlerts(newResolved);
+    setResolvedAlerts(current => new Set(current).add(selectedAlert.id));
+    setReadAlerts(current => new Set(current).add(selectedAlert.id));
 
     setActiveTab("resolved");
     setShowResolveDialog(false);
+    const resolutionNote = actionTaken.trim();
     setActionTaken("");
-    saveAlertsState();
-    toast.success(`Marked as resolved: ${actionTaken.trim()} (client-side)`);
-  }, [selectedAlert, actionTaken, resolvedAlerts, saveAlertsState]);
+    toast.success(
+      resolutionNote
+        ? `Marked as resolved: ${resolutionNote}`
+        : "Alert marked as resolved"
+    );
+  }, [selectedAlert, actionTaken]);
 
   const filteredAlerts = alerts.filter((alert) => {
     const effectiveRead = getEffectiveIsRead(alert, readAlerts);
@@ -333,7 +312,7 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">Resolved</p>
-                  <p className="text-2xl font-bold text-green-600">{alerts.filter((a) => getEffectiveIsResolved(a, resolvedAlerts)).length}</p>
+                  <p className="text-2xl font-bold text-green-600">{resolvedCount}</p>
                 </div>
                 <CheckCircle2 className="h-8 w-8 text-green-600" />
               </div>
@@ -360,10 +339,10 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
               Unread ({unreadCount})
             </TabsTrigger>
             <TabsTrigger value="all" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              All ({rawAlerts?.length || 0})
+              All ({alerts.length})
             </TabsTrigger>
             <TabsTrigger value="resolved" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              Resolved ({alerts.filter((a) => getEffectiveIsResolved(a, resolvedAlerts)).length})
+              Resolved ({resolvedCount})
             </TabsTrigger>
           </TabsList>
           <TabsContent value={activeTab} className="mt-6">
@@ -439,7 +418,11 @@ const markAlertResolved = useCallback((id: number, switchToResolved = false) => 
                   <Bell className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
                   <h3 className="text-lg font-semibold mb-2">No alerts match filters</h3>
                   <p className="text-sm text-muted-foreground max-w-md">
-                    {activeTab === "resolved" ? "No resolved alerts" : "No matching alerts found"}
+                    {activeTab === "resolved"
+                      ? "No resolved alerts"
+                      : activeTab === "unread"
+                        ? "No unread alerts"
+                        : "No matching alerts found"}
                   </p>
                 </CardContent>
               </Card>

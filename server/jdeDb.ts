@@ -1161,6 +1161,7 @@ export interface JDESupplier {
   id: string;
   name: string;
   type: string;
+  status?: "active" | "inactive";
   country: string;
   leadDays: number;
   reliabilityScore?: number;
@@ -1266,6 +1267,7 @@ async function getJDESuppliersFromDatabase(): Promise<JDESupplier[]> {
           id: supplierId,
           name: row.name || "",
           type: row.type || "",
+          status: "active",
           country: row.country || "",
           leadDays: Number(row.leadDays) || 0,
           reliabilityScore,

@@ -267,6 +267,58 @@ describe("Shipment Router", () => {
     expect(result[0]).toHaveProperty("shipmentNumber");
     expect(result[0]).toHaveProperty("carrier");
   });
+
+  it("filters JDE shipments by an available shipment status", async () => {
+    const ctx = createPublicContext();
+    const caller = appRouter.createCaller(ctx);
+
+    const result = await caller.shipment.listJDE({ status: "Delivered" });
+
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every(shipment => shipment.status === "Delivered")).toBe(true);
+  });
+});
+
+describe("Analytics Router", () => {
+  it("returns purchase-order risk counts for the selected time range", async () => {
+    const caller = appRouter.createCaller(createPublicContext());
+    const result = await caller.analytics.getDeliveryTrends({ timeRange: "7d" });
+
+    expect(result).toHaveLength(7);
+    expect(result.every(bucket =>
+      Number.isFinite(bucket.onTime) &&
+      Number.isFinite(bucket.atRisk) &&
+      Number.isFinite(bucket.delayed)
+    )).toBe(true);
+  });
+
+  it("returns inventory health counts grouped by category", async () => {
+    const caller = appRouter.createCaller(createPublicContext());
+    const result = await caller.analytics.getInventoryTrends({ timeRange: "30d" });
+
+    expect(result.length).toBeGreaterThan(0);
+    expect(result[0]).toHaveProperty("category");
+    expect(result.every(category =>
+      Number.isFinite(category.healthy) &&
+      Number.isFinite(category.atRisk) &&
+      Number.isFinite(category.critical)
+    )).toBe(true);
+  });
+
+  it("returns stable supplier performance and current alert counts", async () => {
+    const caller = appRouter.createCaller(createPublicContext());
+    const firstSupplierResult = await caller.analytics.getSupplierPerformance({ timeRange: "30d" });
+    const secondSupplierResult = await caller.analytics.getSupplierPerformance({ timeRange: "30d" });
+    const alerts = await caller.analytics.getAlertTrends({ timeRange: "30d" });
+
+    expect(secondSupplierResult).toEqual(firstSupplierResult);
+    expect(firstSupplierResult.every(supplier =>
+      Number.isFinite(supplier.reliability) && Number.isFinite(supplier.quality)
+    )).toBe(true);
+    expect(alerts.every(alert =>
+      typeof alert.type === "string" && Number.isFinite(alert.count)
+    )).toBe(true);
+  });
 });
 
 describe("Alert Router", () => {

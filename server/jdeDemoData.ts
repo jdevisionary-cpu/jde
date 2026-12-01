@@ -34,11 +34,34 @@ export const DEMO_SUPPLIERS: JDESupplier[] = supplierRows.map(
     id,
     name,
     type,
+    status: "active",
     country,
     leadDays,
     reliabilityScore,
     qualityScore,
   }),
+);
+
+const inactiveSupplierRows = [
+  ["100021", "Pioneer Industrial Parts", "USA", 16, 86.4, 91.2],
+  ["100022", "Atlas Component Supply", "Canada", 19, 88.1, 89.7],
+  ["100023", "Crescent Packaging Works", "Mexico", 13, 82.5, 87.9],
+  ["100024", "Orion Mechanical Group", "Germany", 23, 84.8, 90.3],
+] as const;
+
+DEMO_SUPPLIERS.push(
+  ...inactiveSupplierRows.map(
+    ([id, name, country, leadDays, reliabilityScore, qualityScore]) => ({
+      id,
+      name,
+      type: "VEND",
+      status: "inactive" as const,
+      country,
+      leadDays,
+      reliabilityScore,
+      qualityScore,
+    }),
+  ),
 );
 
 const inventoryRows = [

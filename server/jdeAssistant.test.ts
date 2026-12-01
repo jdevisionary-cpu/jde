@@ -22,7 +22,9 @@ describe("hardcoded JDE module data", () => {
     expect(purchaseOrders).toHaveLength(20);
     expect(inventory).toHaveLength(20);
     expect(shipments).toHaveLength(20);
-    expect(suppliers).toHaveLength(20);
+    expect(suppliers).toHaveLength(24);
+    expect(suppliers.filter(supplier => supplier.status === "active")).toHaveLength(20);
+    expect(suppliers.filter(supplier => supplier.status === "inactive")).toHaveLength(4);
   });
 });
 

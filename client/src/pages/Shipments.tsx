@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { trpc } from "@/lib/trpc";
-import { getStatusLabel, getStatusVariant, JDE_STATUS_MAP } from "../../../shared/jdeStatusMap";
+import { getStatusLabel } from "../../../shared/jdeStatusMap";
 import { format } from "date-fns";
 import {
   AlertTriangle,
@@ -91,12 +91,11 @@ export default function Shipments() {
   const [riskFilter, setRiskFilter] = useState<string>("all");
 
   // JDE Shipments from MSSQL
-  const { data: shipments, isLoading, refetch } = trpc.shipment.listJDE.useQuery({
-    status: statusFilter !== "all" ? statusFilter : undefined,
-    riskLevel: riskFilter !== "all" ? riskFilter : undefined,
-  });
+  const { data: shipments, isLoading, refetch } = trpc.shipment.listJDE.useQuery();
 
   const filteredShipments = shipments?.filter((shipment: any) => {
+    if (statusFilter !== "all" && shipment.status !== statusFilter) return false;
+    if (riskFilter !== "all" && shipment.riskLevel?.toLowerCase() !== riskFilter) return false;
     if (!searchQuery) return true;
     const query = searchQuery.toLowerCase();
     return (
@@ -105,6 +104,14 @@ export default function Shipments() {
       shipment.trackingNumber?.toLowerCase().includes(query)
     );
   });
+
+  const availableStatuses = Array.from(
+    new Set(
+      (shipments ?? [])
+        .map((shipment) => shipment.status?.trim())
+        .filter((status): status is string => Boolean(status))
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   const inTransitCount = shipments?.filter((s: any) => s.status === "in_transit" || s.status === "In Transit").length || 0;
   const delayedCount = shipments?.filter((s: any) => s.status === "delayed" || s.riskLevel === "red").length || 0;
@@ -199,16 +206,11 @@ export default function Shipments() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
-                  {Object.entries(JDE_STATUS_MAP)
-                    .filter(([code]) => {
-                      const num = parseInt(code);
-                      return num >= 400 && num <= 600; // Shipment statuses
-                    })
-                    .map(([code, label]) => (
-                      <SelectItem key={code} value={code}>
-                        {label}
-                      </SelectItem>
-                    ))}
+                  {availableStatuses.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {getStatusLabel(status)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               <Select value={riskFilter} onValueChange={setRiskFilter}>

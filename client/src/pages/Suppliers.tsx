@@ -44,7 +44,6 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 function StatusBadge({ status }: { status: string }) {
   const config: Record<string, { variant: "default" | "secondary" | "outline" | "destructive"; label: string }> = {
@@ -150,7 +149,7 @@ function transformJDESupplier(jdeSupplier: any) {
     id: jdeSupplier.id,
     supplierCode: jdeSupplier.id, // Use ID as code
     name: jdeSupplier.name,
-    status: jdeSupplier.type === 'V' || jdeSupplier.type === 'VEND' ? 'active' : 'inactive',
+    status: jdeSupplier.status ?? (jdeSupplier.type === 'V' || jdeSupplier.type === 'VEND' ? 'active' : 'inactive'),
     country: jdeSupplier.country || 'N/A',
     leadTimeDays: jdeSupplier.leadDays || 0,
     reliabilityScore: jdeSupplier.reliabilityScore || 0, // From JDE F4311 + F43121
@@ -174,18 +173,11 @@ export default function Suppliers() {
   // Transform JDE data to UI format
   const suppliers = jdeSuppliers?.map(transformJDESupplier) || [];
 
-  const recommendSuppliers = trpc.ai.recommendSuppliers.useMutation({
-    onSuccess: (data) => {
-      setAlternatives(data);
-    },
-    onError: () => {
-      toast.error("Failed to find alternative suppliers");
-    },
-  });
-
   const categories = Array.from(new Set(suppliers?.map((s: any) => s.category) || []));
 
   const filteredSuppliers = suppliers?.filter((supplier: any) => {
+    if (statusFilter !== "all" && supplier.status !== statusFilter) return false;
+    if (categoryFilter !== "all" && supplier.category !== categoryFilter) return false;
     if (!searchQuery) return true;
     const query = searchQuery.toLowerCase();
     return (
@@ -198,12 +190,37 @@ export default function Suppliers() {
   const handleFindAlternatives = (supplier: any) => {
     setSelectedSupplier(supplier);
     setShowAlternativesDialog(true);
-    setAlternatives(null);
-    recommendSuppliers.mutate({
-      itemCategory: supplier.category,
-      currentSupplierId: Number(supplier.id) || 0,
-      urgency: "medium",
-    });
+    const recommendations = suppliers
+      .filter(
+        (candidate: any) =>
+          candidate.id !== supplier.id &&
+          candidate.status === "active" &&
+          candidate.category === supplier.category
+      )
+      .map((candidate: any) => {
+        const reliability = Number(candidate.reliabilityScore) || 0;
+        const quality = Number(candidate.qualityScore) || 0;
+        const onTime = Number(candidate.onTimeDeliveryRate) || 0;
+        const leadTime = Number(candidate.leadTimeDays) || 0;
+        const leadTimeScore = Math.max(0, 100 - leadTime * 2);
+        const score = Math.round(
+          reliability * 0.35 +
+          quality * 0.3 +
+          onTime * 0.25 +
+          leadTimeScore * 0.1
+        );
+
+        return {
+          supplierId: candidate.id,
+          supplierName: candidate.name,
+          score,
+          justification: `${reliability.toFixed(1)}% reliability, ${quality.toFixed(1)}% quality, and ${leadTime} days lead time.`,
+        };
+      })
+      .sort((a: any, b: any) => b.score - a.score)
+      .slice(0, 3);
+
+    setAlternatives({ recommendations });
   };
 
   // Calculate average reliability and on-time delivery from JDE data
@@ -219,7 +236,6 @@ export default function Suppliers() {
     ? suppliers.reduce((sum: number, s: any) => sum + (s.qualityScore || 0), 0) / suppliers.filter((s: any) => s.qualityScore > 0).length || 0
     : 0;
   
-  // JDE vendors are all active (type V = Vendor)
   const activeCount = suppliers?.filter((s: any) => s.status === "active").length || 0;
 
   return (
@@ -233,7 +249,7 @@ export default function Suppliers() {
               <h1 className="text-3xl font-bold tracking-tight">Suppliers</h1>
             </div>
             <p className="text-muted-foreground">
-              Manage supplier relationships and discover alternatives with AI
+              Manage supplier relationships and compare ranked alternatives
             </p>
           </div>
           <Button variant="outline" onClick={() => refetch()}>
@@ -340,7 +356,7 @@ export default function Suppliers() {
               <Skeleton key={i} className="h-80" />
             ))}
           </div>
-        ) : (
+        ) : filteredSuppliers?.length ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {filteredSuppliers?.map((supplier: any) => (
               <SupplierCard
@@ -350,10 +366,16 @@ export default function Suppliers() {
               />
             ))}
           </div>
+        ) : (
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-muted-foreground">
+              No suppliers match the selected filters.
+            </CardContent>
+          </Card>
         )}
       </div>
 
-      {/* AI Alternatives Dialog */}
+      {/* Supplier alternatives dialog */}
       <Dialog open={showAlternativesDialog} onOpenChange={setShowAlternativesDialog}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -362,17 +384,11 @@ export default function Suppliers() {
               Alternative Suppliers
             </DialogTitle>
             <DialogDescription>
-              AI-recommended alternatives to {selectedSupplier?.name}
+              Top active alternatives to {selectedSupplier?.name}, ranked by reliability, quality, on-time delivery, and lead time.
             </DialogDescription>
           </DialogHeader>
 
-          {recommendSuppliers.isPending ? (
-            <div className="space-y-4 py-4">
-              <Skeleton className="h-20" />
-              <Skeleton className="h-20" />
-              <Skeleton className="h-20" />
-            </div>
-          ) : alternatives?.recommendations ? (
+          {alternatives?.recommendations?.length ? (
             <div className="space-y-4 py-4">
               {alternatives.recommendations.map((rec: any, index: number) => (
                 <Card key={rec.supplierId}>

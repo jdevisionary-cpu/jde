@@ -126,7 +126,7 @@ function RiskOverviewSection() {
                 <Clock className="h-4 w-4 text-[oklch(0.55_0.25_27)]" />
                 Delayed Purchase Orders
               </CardTitle>
-              <Badge variant="destructive">{riskData?.delayedPurchaseOrders?.length || 0}</Badge>
+              <Badge variant="destructive">{Math.min(riskData?.delayedPurchaseOrders?.length ?? 0, 3)}</Badge>
             </div>
           </CardHeader>
           <CardContent>
@@ -164,7 +164,7 @@ function RiskOverviewSection() {
                 <AlertTriangle className="h-4 w-4 text-[oklch(0.80_0.18_85)]" />
                 Stockout Risks (14 days)
               </CardTitle>
-              <Badge variant="secondary">{riskData?.stockoutRisks?.length || 0}</Badge>
+              <Badge variant="secondary">{Math.min(riskData?.stockoutRisks?.length ?? 0, 3)}</Badge>
             </div>
           </CardHeader>
           <CardContent>
@@ -202,7 +202,7 @@ function RiskOverviewSection() {
                 <XCircle className="h-4 w-4 text-[oklch(0.55_0.25_27)]" />
                 Critical Alerts
               </CardTitle>
-              <Badge variant="destructive">{riskData?.criticalAlerts?.length || 0}</Badge>
+              <Badge variant="destructive">{Math.min(riskData?.criticalAlerts?.length ?? 0, 3)}</Badge>
             </div>
           </CardHeader>
           <CardContent>
@@ -240,7 +240,7 @@ function RiskOverviewSection() {
                 <Truck className="h-4 w-4 text-[oklch(0.55_0.25_27)]" />
                 At-Risk Shipments
               </CardTitle>
-              <Badge variant="secondary">{riskData?.atRiskShipments?.length || 0}</Badge>
+              <Badge variant="secondary">{Math.min(riskData?.atRiskShipments?.length ?? 0, 3)}</Badge>
             </div>
           </CardHeader>
           <CardContent>

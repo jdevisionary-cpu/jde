@@ -38,7 +38,7 @@ function RiskBadge({ level }: { level: string }) {
   const config = {
     low: { label: "Low", className: "risk-badge-green" },
     medium: { label: "Medium", className: "risk-badge-yellow" },
-    high: { label: "High", className: "risk-badge-yellow" },
+    high: { label: "High", className: "risk-badge-red" },
     critical: { label: "Critical", className: "risk-badge-red" },
   }[level] || { label: level, className: "risk-badge-green" };
 
@@ -111,7 +111,7 @@ function StockoutRiskCard({ item }: { item: any }) {
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <p className="text-muted-foreground">Days of Supply</p>
-              <p className={`font-semibold ${item.daysOfSupply <= 7 ? "text-[oklch(0.55_0.25_27)]" : item.daysOfSupply <= 14 ? "text-[oklch(0.55_0.18_85)]" : ""}`}>
+              <p className={`font-semibold ${item.stockoutRisk === "high" || item.daysOfSupply <= 7 ? "text-[oklch(0.55_0.25_27)]" : item.daysOfSupply <= 14 ? "text-[oklch(0.55_0.18_85)]" : ""}`}>
                 {item.daysOfSupply} days
               </p>
             </div>
@@ -216,11 +216,11 @@ export default function Inventory() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-caption">High Risk</p>
-                  <p className="text-3xl font-bold text-[oklch(0.55_0.18_85)]">
+                  <p className="text-3xl font-bold text-[oklch(0.55_0.25_27)]">
                     {inventoryItems?.filter((i: any) => i.stockoutRisk === "high").length || 0}
                   </p>
                 </div>
-                <TrendingDown className="h-8 w-8 text-[oklch(0.55_0.18_85)]" />
+                <TrendingDown className="h-8 w-8 text-[oklch(0.55_0.25_27)]" />
               </div>
             </CardContent>
           </Card>
@@ -340,7 +340,7 @@ export default function Inventory() {
                           </TableCell>
                           <TableCell>
                             <span className={`font-medium ${
-                              item.daysOfSupply <= 7
+                              item.stockoutRisk === "high" || item.daysOfSupply <= 7
                                 ? "text-[oklch(0.55_0.25_27)]"
                                 : item.daysOfSupply <= 14
                                   ? "text-[oklch(0.55_0.18_85)]"

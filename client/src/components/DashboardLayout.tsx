@@ -2,6 +2,15 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -39,6 +48,7 @@ import {
   Users,
 } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { DashboardLayoutSkeleton } from "./DashboardLayoutSkeleton";
 import { Button } from "./ui/button";
@@ -106,6 +116,7 @@ export default function DashboardLayout({
           
           <Button
             onClick={() => {
+              window.localStorage.removeItem("signed-out");
               window.localStorage.setItem("guest-mode", "true");
               window.location.assign("/");
             }}
@@ -144,6 +155,8 @@ function DashboardLayoutContent({
   setSidebarWidth,
 }: DashboardLayoutContentProps) {
   const { user, logout } = useAuth();
+  const [isSignOutDialogOpen, setIsSignOutDialogOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [location, setLocation] = useLocation();
   const { state, toggleSidebar } = useSidebar();
   const isCollapsed = state === "collapsed";
@@ -151,6 +164,20 @@ function DashboardLayoutContent({
   const sidebarRef = useRef<HTMLDivElement>(null);
   const activeMenuItem = menuItems.find((item) => item.path === location);
   const isMobile = useIsMobile();
+
+  const confirmSignOut = async () => {
+    setIsSigningOut(true);
+    window.localStorage.setItem("signed-out", "true");
+    try {
+      await logout();
+      window.location.replace("/");
+    } catch (error) {
+      console.error("[Auth] Sign out failed:", error);
+      toast.error("Could not sign out. Please try again.");
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   // Fetch unread alerts data for client-side processing
   const { data: unreadAlertsData } = trpc.alert.getUnread.useQuery(undefined, {
@@ -292,7 +319,10 @@ function DashboardLayoutContent({
                 </div>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={logout}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    setIsSignOutDialogOpen(true);
+                  }}
                   className="cursor-pointer text-destructive focus:text-destructive"
                 >
                   <LogOut className="mr-2 h-4 w-4" />
@@ -300,6 +330,31 @@ function DashboardLayoutContent({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <AlertDialog
+              open={isSignOutDialogOpen}
+              onOpenChange={setIsSignOutDialogOpen}
+            >
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Are you sure you want to sign out?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    You will return to the sign-in screen.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isSigningOut}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <Button
+                    variant="destructive"
+                    onClick={() => void confirmSignOut()}
+                    disabled={isSigningOut}
+                  >
+                    {isSigningOut ? "Signing out..." : "Sign out"}
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </SidebarFooter>
         </Sidebar>
         <div

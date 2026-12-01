@@ -35,7 +35,6 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { trpc } from "@/lib/trpc";
-import { getStatusLabel, getStatusVariant, JDE_STATUS_MAP } from "../../../shared/jdeStatusMap";
 
 import {
   AlertTriangle,
@@ -74,7 +73,7 @@ function RiskBadge({ level, delayProb }: { level?: string; delayProb?: number | 
 }
 
 function StatusBadge({ status, risk }: { status: string; risk?: string }) {
-  const label = getStatusLabel(status);
+  const label = status;
   
   const getStatusColor = (statusText: string): "green" | "yellow" | "red" => {
     const code = parseInt(statusText);
@@ -138,9 +137,8 @@ export default function PurchaseOrders() {
   const [emailMessage, setEmailMessage] = useState("");
 
   // JDE Purchase Orders - fetched directly from JDE MSSQL tables
-  const { data: purchaseOrders, isLoading, refetch } = trpc.purchaseOrder.listJDE.useQuery({
-    status: statusFilter !== "all" ? statusFilter : undefined,
-  });
+  const { data: purchaseOrders, isLoading, refetch } =
+    trpc.purchaseOrder.listJDE.useQuery();
 
   const predictDelay = trpc.ai.predictDelay.useMutation({
     onSuccess: (data) => {
@@ -163,6 +161,7 @@ export default function PurchaseOrders() {
   });
 
   const filteredOrders = purchaseOrders?.filter((po: any) => {
+    if (statusFilter !== "all" && po.status !== statusFilter) return false;
     if (!searchQuery) return true;
     const query = searchQuery.toLowerCase();
     return (
@@ -170,6 +169,13 @@ export default function PurchaseOrders() {
       (po.supplierName && po.supplierName.toLowerCase().includes(query))
     );
   });
+  const availableStatuses = Array.from(
+    new Set(
+      (purchaseOrders ?? [])
+        .map((po) => po.status?.trim())
+        .filter((status): status is string => Boolean(status))
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   const handlePredict = (po: any) => {
     setSelectedPO(po);
@@ -247,18 +253,13 @@ export default function PurchaseOrders() {
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                   <SelectContent>
-                  <SelectItem key="all" value="all">All Statuses</SelectItem>
-                  {Object.entries(JDE_STATUS_MAP)
-                    .filter(([code]) => {
-                      const num = parseInt(code);
-                      return num >= 100 && num <= 499; // PO statuses only
-                    })
-                    .map(([code, label]) => (
-                      <SelectItem key={code} value={code}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
+                    <SelectItem key="all" value="all">All Statuses</SelectItem>
+                    {availableStatuses.map((status) => (
+                        <SelectItem key={status} value={status}>
+                          {status}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
               </Select>
             </div>
           </CardContent>

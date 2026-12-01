@@ -476,12 +476,12 @@ const alertRouter = router({
           // Alert for suppliers with low scores or suspended
           const reliability = supplier.reliabilityScore || 0;
           const quality = supplier.qualityScore || 0;
-          return supplier.type !== 'V' || reliability < 70 || quality < 70;
+          return supplier.status === 'inactive' || (supplier.type !== 'V' && supplier.type !== 'VEND') || reliability < 70 || quality < 70;
         })
         .map((supplier: any) => {
           const reliability = supplier.reliabilityScore || 0;
           const quality = supplier.qualityScore || 0;
-          const isCritical = reliability < 50 || quality < 50 || supplier.type !== 'V';
+          const isCritical = reliability < 50 || quality < 50 || supplier.status === 'inactive' || (supplier.type !== 'V' && supplier.type !== 'VEND');
           
           return {
             id: -5000 - getStringHash(supplier.id),
@@ -650,12 +650,12 @@ const alertRouter = router({
       .filter((supplier: any) => {
         const reliability = supplier.reliabilityScore || 0;
         const quality = supplier.qualityScore || 0;
-        return supplier.type !== 'V' || reliability < 70 || quality < 70;
+        return supplier.status === 'inactive' || (supplier.type !== 'V' && supplier.type !== 'VEND') || reliability < 70 || quality < 70;
       })
       .map((supplier: any) => {
         const reliability = supplier.reliabilityScore || 0;
         const quality = supplier.qualityScore || 0;
-        const isCritical = reliability < 50 || quality < 50 || supplier.type !== 'V';
+        const isCritical = reliability < 50 || quality < 50 || supplier.status === 'inactive' || (supplier.type !== 'V' && supplier.type !== 'VEND');
         return {
           id: -5000 - getStringHash(supplier.id),
           type: "supplier_issue" as const,
@@ -768,7 +768,8 @@ const dashboardRouter = router({
         shipment.riskLevel === 'red' || shipment.riskLevel === 'yellow' || shipment.temperatureAlert
       ).length +
       jdeSuppliers.filter((supplier: any) =>
-        supplier.type !== 'V' ||
+        supplier.status === 'inactive' ||
+        (supplier.type !== 'V' && supplier.type !== 'VEND') ||
         (supplier.reliabilityScore || 0) < 70 ||
         (supplier.qualityScore || 0) < 70
       ).length;
@@ -782,7 +783,8 @@ const dashboardRouter = router({
       jdeSuppliers.filter((supplier: any) =>
         (supplier.reliabilityScore || 0) < 50 ||
         (supplier.qualityScore || 0) < 50 ||
-        supplier.type !== 'V'
+        supplier.status === 'inactive' ||
+        (supplier.type !== 'V' && supplier.type !== 'VEND')
       ).length;
     
     return {
@@ -797,7 +799,7 @@ const dashboardRouter = router({
         criticalStock: jdeInventory.filter((item: any) => item.stockoutRisk === 'critical').length,
       },
       suppliers: {
-        active: jdeSuppliers.filter(supplier => supplier.type === "V" || supplier.type === "VEND").length,
+        active: jdeSuppliers.filter(supplier => supplier.status !== "inactive" && (supplier.type === "V" || supplier.type === "VEND")).length,
         avgReliability: jdeSuppliers.length
           ? jdeSuppliers.reduce((total, supplier) => total + (supplier.reliabilityScore || 0), 0) / jdeSuppliers.length
           : 0,
@@ -880,12 +882,20 @@ const analyticsRouter = router({
       const atRiskShipments = jdeShipments.filter((s: any) => s.riskLevel === 'yellow');
       
       // Calculate supplier metrics
-      const reliableSuppliers = jdeSuppliers.filter((s: any) => (s.reliabilityScore || 0) >= 90);
-      const avgReliability = jdeSuppliers.length > 0 
-        ? jdeSuppliers.reduce((sum: number, s: any) => sum + (s.reliabilityScore || 0), 0) / jdeSuppliers.length 
+      const activeSuppliers = jdeSuppliers.filter((supplier: any) => supplier.status !== 'inactive');
+      const reliableSuppliers = activeSuppliers.filter((supplier: any) => (supplier.reliabilityScore || 0) >= 90);
+      const suppliersWithLeadTime = activeSuppliers.filter((supplier: any) => Number(supplier.leadDays) > 0);
+      const avgLeadTimeDays = suppliersWithLeadTime.length
+        ? Math.round(
+            suppliersWithLeadTime.reduce((sum: number, supplier: any) => sum + Number(supplier.leadDays), 0) /
+              suppliersWithLeadTime.length * 10,
+          ) / 10
         : 0;
-      const avgQuality = jdeSuppliers.length > 0 
-        ? jdeSuppliers.reduce((sum: number, s: any) => sum + (s.qualityScore || 0), 0) / jdeSuppliers.length 
+      const avgReliability = activeSuppliers.length > 0
+        ? activeSuppliers.reduce((sum: number, supplier: any) => sum + (supplier.reliabilityScore || 0), 0) / activeSuppliers.length
+        : 0;
+      const avgQuality = activeSuppliers.length > 0
+        ? activeSuppliers.reduce((sum: number, supplier: any) => sum + (supplier.qualityScore || 0), 0) / activeSuppliers.length
         : 0;
       
       // Calculate sales metrics
@@ -896,8 +906,8 @@ const analyticsRouter = router({
       
       return {
         deliveryPerformance: {
-          onTimeDeliveryRate: completedPOs.length > 0 
-            ? Math.round(((completedPOs.length - delayedPOs.length) / completedPOs.length) * 1000) / 10 
+          onTimeDeliveryRate: completedPOs.length > 0
+            ? Math.round((completedPOs.filter((po: any) => po.riskLevel === 'green').length / completedPOs.length) * 1000) / 10
             : 0,
           totalOrders: jdePurchaseOrders.length,
           completed: completedPOs.length,
@@ -921,10 +931,11 @@ const analyticsRouter = router({
           atRisk: atRiskShipments.length,
         },
         suppliers: {
-          total: jdeSuppliers.length,
+          total: activeSuppliers.length,
           reliable: reliableSuppliers.length,
           avgReliability: Math.round(avgReliability * 10) / 10,
           avgQuality: Math.round(avgQuality * 10) / 10,
+          avgLeadTimeDays,
         },
         sales: {
           total: jdeSalesOrders.length,
@@ -936,101 +947,97 @@ const analyticsRouter = router({
       };
     }),
   
-  // Get delivery trends over time
+  // Get purchase order risk over the selected date range
   getDeliveryTrends: publicProcedure
     .input(z.object({
       timeRange: z.string().optional().default('30d'),
     }).optional())
-    .query(async () => {
+    .query(async ({ input }) => {
       const purchaseOrders = await jdeDb.getJDEPurchaseOrders();
-      const shipments = await jdeDb.getJDEShipments();
-      
-      // Group purchase orders by month for trend analysis
-      const ordersByMonth = new Map<string, { total: number; onTime: number; delayed: number }>();
-      
-      purchaseOrders.forEach((po: any) => {
-        if (po.orderDate) {
-          const date = new Date(po.orderDate);
-          const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-          
-          if (!ordersByMonth.has(monthKey)) {
-            ordersByMonth.set(monthKey, { total: 0, onTime: 0, delayed: 0 });
-          }
-          
-          const monthData = ordersByMonth.get(monthKey)!;
-          monthData.total++;
-          
-          if (po.riskLevel === 'red') {
-            monthData.delayed++;
-          } else if (po.riskLevel === 'green') {
-            monthData.onTime++;
-          }
-        }
+      const now = new Date();
+      const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const range = input?.timeRange ?? '30d';
+      const bucketCount = range === '7d' ? 7 : range === '90d' ? 13 : range === '1y' ? 12 : 30;
+      const bucketUnit = range === '90d' ? 'week' : range === '1y' ? 'month' : 'day';
+      const buckets = Array.from({ length: bucketCount }, (_, index) => {
+        const date = new Date(today);
+        if (bucketUnit === 'day') date.setUTCDate(today.getUTCDate() - (bucketCount - index - 1));
+        if (bucketUnit === 'week') date.setUTCDate(today.getUTCDate() - (bucketCount - index - 1) * 7);
+        if (bucketUnit === 'month') date.setUTCMonth(today.getUTCMonth() - (bucketCount - index - 1), 1);
+        const key = bucketUnit === 'month'
+          ? `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+          : date.toISOString().slice(0, 10);
+        return { key, date, onTime: 0, atRisk: 0, delayed: 0 };
       });
-      
-      // Group shipments by month
-      const shipmentsByMonth = new Map<string, { total: number; onTime: number; delayed: number }>();
-      
-      shipments.forEach((shipment: any) => {
-        if (shipment.eta) {
-          const date = new Date(shipment.eta);
-          const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-          
-          if (!shipmentsByMonth.has(monthKey)) {
-            shipmentsByMonth.set(monthKey, { total: 0, onTime: 0, delayed: 0 });
-          }
-          
-          const monthData = shipmentsByMonth.get(monthKey)!;
-          monthData.total++;
-          
-          if (shipment.riskLevel === 'red') {
-            monthData.delayed++;
-          } else if (shipment.riskLevel === 'green') {
-            monthData.onTime++;
-          }
+
+      const bucketByKey = new Map(buckets.map(bucket => [bucket.key, bucket]));
+      for (const po of purchaseOrders) {
+        if (!po.orderDate) continue;
+        const orderDate = new Date(`${po.orderDate.slice(0, 10)}T00:00:00.000Z`);
+        if (Number.isNaN(orderDate.getTime()) || orderDate > today) continue;
+        const dayOffset = Math.floor((today.getTime() - orderDate.getTime()) / 86_400_000);
+        const bucketDate = new Date(today);
+        let key: string;
+
+        if (bucketUnit === 'day') {
+          if (dayOffset >= bucketCount) continue;
+          bucketDate.setUTCDate(today.getUTCDate() - dayOffset);
+          key = bucketDate.toISOString().slice(0, 10);
+        } else if (bucketUnit === 'week') {
+          const weekOffset = Math.floor(dayOffset / 7);
+          if (weekOffset >= bucketCount) continue;
+          bucketDate.setUTCDate(today.getUTCDate() - weekOffset * 7);
+          key = bucketDate.toISOString().slice(0, 10);
+        } else {
+          const monthOffset =
+            (today.getUTCFullYear() - orderDate.getUTCFullYear()) * 12 +
+            today.getUTCMonth() - orderDate.getUTCMonth();
+          if (monthOffset >= bucketCount) continue;
+          bucketDate.setUTCMonth(today.getUTCMonth() - monthOffset, 1);
+          key = `${bucketDate.getUTCFullYear()}-${String(bucketDate.getUTCMonth() + 1).padStart(2, '0')}`;
         }
-      });
-      
-      // Convert to array format for charts
-      const deliveryTrendData = Array.from(ordersByMonth.entries())
-        .map(([month, data]) => ({
-          date: month,
-          onTime: data.total > 0 ? Math.round((data.onTime / data.total) * 100) : 0,
-          delayed: data.total > 0 ? Math.round((data.delayed / data.total) * 100) : 0,
-        }))
-        .sort((a, b) => a.date.localeCompare(b.date));
-      
-      return deliveryTrendData;
+
+        const bucket = bucketByKey.get(key);
+        if (!bucket) continue;
+        if (po.riskLevel === 'red') bucket.delayed++;
+        else if (po.riskLevel === 'yellow') bucket.atRisk++;
+        else bucket.onTime++;
+      }
+
+      return buckets.map(({ key, date, onTime, atRisk, delayed }) => ({
+        date: bucketUnit === 'month'
+          ? key
+          : `${String(date.getUTCMonth() + 1).padStart(2, '0')}/${String(date.getUTCDate()).padStart(2, '0')}`,
+        onTime,
+        atRisk,
+        delayed,
+      }));
     }),
   
-  // Get inventory trends over time
+  // Get current inventory health by category
   getInventoryTrends: publicProcedure
     .input(z.object({
       timeRange: z.string().optional().default('30d'),
     }).optional())
     .query(async () => {
       const inventory = await jdeDb.getJDEInventoryItems();
-      
-      // Calculate current inventory health distribution
-      const healthy = inventory.filter((item: any) => item.stockoutRisk === 'low').length;
-      const atRisk = inventory.filter((item: any) => item.stockoutRisk === 'medium' || item.stockoutRisk === 'high').length;
-      const critical = inventory.filter((item: any) => item.stockoutRisk === 'critical').length;
-      const total = inventory.length;
-      
-      // Generate trend data (for now, using current distribution as a single data point)
-      // In a real implementation, this would query historical data
-      const currentDate = new Date();
-      const monthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
-      
-      return [{
-        date: monthKey,
-        healthy: total > 0 ? Math.round((healthy / total) * 100) : 0,
-        atRisk: total > 0 ? Math.round((atRisk / total) * 100) : 0,
-        critical: total > 0 ? Math.round((critical / total) * 100) : 0,
-      }];
+
+      const byCategory = new Map<string, { healthy: number; atRisk: number; critical: number }>();
+      for (const item of inventory) {
+        const category = item.category || 'Uncategorized';
+        const counts = byCategory.get(category) ?? { healthy: 0, atRisk: 0, critical: 0 };
+        if (item.stockoutRisk === 'critical') counts.critical++;
+        else if (item.stockoutRisk === 'high' || item.stockoutRisk === 'medium') counts.atRisk++;
+        else counts.healthy++;
+        byCategory.set(category, counts);
+      }
+
+      return Array.from(byCategory.entries())
+        .map(([category, counts]) => ({ category, ...counts }))
+        .sort((a, b) => a.category.localeCompare(b.category));
     }),
   
-  // Get supplier performance data
+  // Get current supplier performance scores
   getSupplierPerformance: publicProcedure
     .input(z.object({
       timeRange: z.string().optional().default('30d'),
@@ -1038,18 +1045,22 @@ const analyticsRouter = router({
     .query(async () => {
       const suppliers = await jdeDb.getJDESuppliers();
       
-      // Map suppliers to performance data
-      const supplierPerformanceData = suppliers.slice(0, 10).map((supplier: any) => ({
-        name: supplier.name?.substring(0, 20) || 'Unknown',
-        reliability: supplier.reliabilityScore || Math.floor(Math.random() * 30) + 70,
-        onTime: Math.floor((supplier.reliabilityScore || 85) - Math.random() * 10),
-        quality: supplier.qualityScore || Math.floor(Math.random() * 20) + 80,
-      }));
-      
-      return supplierPerformanceData;
+      return suppliers
+        .filter((supplier: any) => supplier.status !== 'inactive')
+        .map((supplier: any) => {
+          const reliability = Number(supplier.reliabilityScore);
+          const quality = Number(supplier.qualityScore);
+          return {
+            name: supplier.name?.substring(0, 20) || 'Unknown',
+            reliability: Number.isFinite(reliability) ? reliability : null,
+            quality: Number.isFinite(quality) ? quality : null,
+          };
+        })
+        .sort((a, b) => b.reliability - a.reliability)
+        .slice(0, 10);
     }),
   
-  // Get alert trends
+  // Get current alert counts by type
   getAlertTrends: publicProcedure
     .input(z.object({
       timeRange: z.string().optional().default('30d'),
@@ -1066,23 +1077,30 @@ const analyticsRouter = router({
       // Count alerts by type
       const stockoutAlerts = inventory.filter((item: any) => item.stockoutRisk === 'critical' || item.stockoutRisk === 'high').length;
       const delayAlerts = purchaseOrders.filter((po: any) => po.riskLevel === 'red' || po.riskLevel === 'yellow').length;
-      const supplierAlerts = suppliers.filter((s: any) => (s.reliabilityScore || 0) < 70 || (s.qualityScore || 0) < 70).length;
-      const qualityAlerts = Math.floor(Math.random() * 5) + 1; // Placeholder for actual quality data
-      
-      // Generate alert trend data for the current month
-      const currentDate = new Date();
-      const monthKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
-      
-      return [{
-        date: monthKey,
-        stockout: stockoutAlerts,
-        delay: delayAlerts,
-        supplier: supplierAlerts,
-        quality: qualityAlerts,
-      }];
+      const salesDelayAlerts = salesOrders.filter((order: any) =>
+        order.fulfillmentRisk === 'red' || order.fulfillmentRisk === 'yellow'
+      ).length;
+      const shipmentDelayAlerts = shipments.filter((shipment: any) =>
+        shipment.riskLevel === 'red' || shipment.riskLevel === 'yellow'
+      ).length;
+      const temperatureAlerts = shipments.filter((shipment: any) => shipment.temperatureAlert).length;
+      const supplierAlerts = suppliers.filter((supplier: any) =>
+        supplier.status === 'inactive' ||
+        (supplier.reliabilityScore || 0) < 70 ||
+        (supplier.qualityScore || 0) < 70
+      ).length;
+
+      return [
+        { type: 'Stockout', count: stockoutAlerts },
+        { type: 'Purchase delay', count: delayAlerts },
+        { type: 'Sales fulfillment', count: salesDelayAlerts },
+        { type: 'Shipment delay', count: shipmentDelayAlerts },
+        { type: 'Temperature', count: temperatureAlerts },
+        { type: 'Supplier', count: supplierAlerts },
+      ].filter(alert => alert.count > 0);
     }),
   
-  // Get risk distribution
+  // Get current risk distribution
   getRiskDistribution: publicProcedure.query(async () => {
     const [purchaseOrders, inventory, shipments] = await Promise.all([
       jdeDb.getJDEPurchaseOrders(),
@@ -1107,6 +1125,8 @@ const analyticsRouter = router({
       shipments.filter((s: any) => s.riskLevel === 'red').length;
     
     const total = onTrack + atRisk + critical;
+
+    if (total === 0) return [];
     
     return [
       { name: 'On Track', value: total > 0 ? Math.round((onTrack / total) * 100) : 0, color: 'oklch(0.65 0.2 145)' },
